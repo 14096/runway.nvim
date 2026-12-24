@@ -1,0 +1,182 @@
+*runway.txt*	Detect and run project tasks	*runway* *runway.nvim*
+
+==============================================================================
+CONTENTS						*runway-contents*
+
+    1. Introduction ........................ |runway-introduction|
+    2. Setup ............................... |runway-setup|
+    3. Commands and mappings ............... |runway-commands|
+    4. Configuration ....................... |runway-configuration|
+    5. Providers ........................... |runway-providers|
+    6. Lua API ............................. |runway-api|
+    7. Health .............................. |runway-health|
+
+==============================================================================
+1. Introduction						*runway-introduction*
+
+runway.nvim finds the tasks declared by your project, lists them in a picker and
+runs the selected one in a |terminal|. It requires Neovim 0.11 or later and has
+no dependencies. The picker is |vim.ui.select()|.
+
+Tasks are searched from the directory of the current file (or the current
+working directory) up to the project root, nearest first. The root is the first
+directory containing one of the root markers. Without a marker the search stops
+below your home directory.
+
+Detection only reads files. Targets generated dynamically or defined in
+included files are not listed.
+
+==============================================================================
+2. Setup						*runway-setup*
+
+With lazy.nvim: >lua
+    { "14096/runway.nvim", opts = {} }
+<
+Otherwise add the plugin to 'runtimepath' and call: >lua
+    require("runway").setup()
+<
+Commands work without |runway.setup()|; the default keymaps need it.
+
+==============================================================================
+3. Commands and mappings				*runway-commands*
+
+							*:Runway*
+:Runway			Pick a task and run it.
+:Runway {name} [args]	Run {name} or {provider}:{name}, appending [args].
+			Arguments are split on whitespace, without quoting.
+			For npm and Composer scripts `--` is added for you.
+
+							*:RunwayLast*
+:RunwayLast		Run the last task again with the same arguments, or
+			open the picker if nothing ran yet.
+
+							*:RunwayToggle*
+:RunwayToggle		Hide the task window, or show a task's output again
+			without restarting it. Asks which one if there are
+			several.
+
+							*:RunwayStop*
+:RunwayStop		Stop all running tasks.
+
+Default mappings, created by |runway.setup()|:
+
+    <leader>tt		Same as |:Runway|
+    <leader>tl		Same as |:RunwayLast|
+    <leader>to		Same as |:RunwayToggle|
+
+<Plug> mappings, for your own keys: >lua
+    vim.keymap.set("n", "<F5>", "<Plug>(runway-pick)")
+    vim.keymap.set("n", "<F6>", "<Plug>(runway-last)")
+    vim.keymap.set("n", "<F7>", "<Plug>(runway-toggle)")
+<
+							*runway-running*
+In a task window, `q` in Normal mode hides it. Hiding or closing the window
+does not stop the task: it runs until stopped or until you quit Neovim.
+Quitting and |:RunwayStop| kill tasks that have not exited after 3 seconds.
+
+Running tasks are marked with `●` in the picker, and choosing one offers to show
+its output, restart it or stop it. |:Runway| with a name and |:RunwayLast| restart
+it. A restart waits for the old process and its children to exit, killing them
+after 3 seconds.
+
+==============================================================================
+4. Configuration					*runway-configuration*
+
+Defaults: >lua
+    require("runway").setup({
+      keys = { pick = "<leader>tt", last = "<leader>tl", toggle = "<leader>to" },
+      terminal = {
+        position = "bottom",
+        size = 0.3,
+        focus = false,
+        notify = true,
+      },
+      root_markers = { ".git", ".hg", ".jj", ".svn" },
+      disabled = {},
+      providers = {},
+    })
+<
+keys			Normal mode mappings. Set one to `false` to disable.
+terminal.position	"bottom", "right", "float" or "tab".
+terminal.size		Fraction of the editor if below 1, else rows/columns.
+			Used by "bottom" and "right".
+terminal.focus		Move the cursor to the task window. Floats are always
+			focused.
+terminal.notify		Notify when a task exits.
+root_markers		Names marking the project root.
+disabled		Provider names to turn off.
+providers		Custom providers, see |runway-custom-provider|.
+
+==============================================================================
+5. Providers						*runway-providers*
+
+    make	Makefile targets; `##` comments become descriptions
+    just	justfile recipes; asks for required arguments
+    taskfile	Taskfile.yml, .yaml and .dist tasks
+    node	package.json scripts (npm, pnpm, yarn, bun)
+    deno	deno.json tasks
+    composer	composer.json scripts
+    python	pyproject.toml scripts, poe/pdm tasks, pytest, install
+    rake	Rakefile tasks
+    cargo	Cargo.toml
+    go		go.mod
+    mix		mix.exs
+    gradle	build.gradle(.kts), settings.gradle(.kts)
+    maven	pom.xml
+    cmake	CMakeLists.txt
+    dotnet	*.sln, *.slnx, *.csproj, *.fsproj
+    compose	Docker Compose files
+
+Only the first matching file of each provider is used in a directory.
+
+							*runway-custom-provider*
+A provider is a table stored under its name in `providers`. A built-in name
+replaces the built-in provider. >lua
+    providers = {
+      scripts = {
+        files = { ".scripts" },
+        parse = function(path, dir, root)
+          return { { name = "hello", cmd = { "echo", "hello" } } }
+        end,
+      },
+    }
+<
+files		List of file names, or `function(name)` returning a boolean.
+parse		Returns a list of tasks:
+		  name		(string) shown in the picker
+		  cmd		(string[]) program and arguments
+		  desc		(string?) description
+		  cwd		(string?) defaults to the file's directory
+		  env		(table?) extra environment variables
+		  args_required	(boolean?) prompt for arguments
+		  args_separator (string?) inserted before extra arguments
+
+==============================================================================
+6. Lua API						*runway-api*
+
+require("runway").setup({opts})				*runway.setup()*
+    Apply |runway-configuration| and create the mappings.
+
+require("runway").pick()					*runway.pick()*
+    Open the picker.
+
+require("runway").run({name}, {args})			*runway.run()*
+    Run a task by name. {args} is an optional list. Returns `false` if the
+    task does not exist.
+
+require("runway").last()					*runway.last()*
+    Run the last task again.
+
+require("runway").toggle()				*runway.toggle()*
+    Same as |:RunwayToggle|.
+
+require("runway").stop()					*runway.stop()*
+    Stop all running tasks.
+
+==============================================================================
+7. Health						*runway-health*
+
+Run `:checkhealth runway` to check the Neovim version, parse errors and whether
+the programs needed by your project's tasks are installed.
+
+ vim:tw=78:ts=8:ft=help:norl:
